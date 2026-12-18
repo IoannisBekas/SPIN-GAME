@@ -3,11 +3,27 @@ window.Schulte = window.Schulte || {};
 (() => {
   'use strict';
 
-  const { THEMES, MODES, SoundEngine, StorageManager, BoardRenderer } = window.Schulte;
-
-  const TOTAL_NUMBERS = 60;
-  const RING_COUNTS = [6, 9, 12, 15, 18];
-  const BASE_RING_SPEEDS = [0.22, -0.175, 0.14, -0.112, 0.092];
+  const {
+    THEMES,
+    MODES,
+    BOARDS,
+    SoundEngine,
+    StorageManager,
+    BoardRenderer,
+    StatsView,
+    util,
+  } = window.Schulte;
+  const {
+    formatMMSS,
+    formatPreciseTime,
+    dateStamp,
+    stampToDate,
+    formatShortDate,
+    hashString,
+    mulberry32,
+    shuffle,
+  } = util;
+  const bestKey = StorageManager.bestKey;
 
   // --- DOM References ---
   const rootEl = document.documentElement;
@@ -21,10 +37,17 @@ window.Schulte = window.Schulte || {};
   const modeIndicator = document.getElementById('mode-indicator');
   const modeDescEl = document.getElementById('mode-desc');
 
+  const boardPicker = document.getElementById('board-picker');
+  const boardBtns = Array.from(document.querySelectorAll('.board-btn'));
+  const dailyBtn = document.getElementById('daily-btn');
+  const dailyLabelEl = document.getElementById('daily-label');
+  const dailyMetaEl = document.getElementById('daily-meta');
+
   const progressStatEl = document.getElementById('stat-progress');
   const streakPillEl = document.getElementById('streak-pill');
   const streakValueEl = document.getElementById('streak-value');
   const speedBadgeEl = document.getElementById('speed-badge');
+  const bestLabelEl = document.getElementById('stat-best-label');
   const bestStatEl = document.getElementById('stat-best');
 
   const timerDisplay = document.getElementById('timer-display');
@@ -35,6 +58,7 @@ window.Schulte = window.Schulte || {};
   const pauseBtn = document.getElementById('pause-btn');
   const rotateToggle = document.getElementById('rotate-toggle');
 
+  const statsBtn = document.getElementById('stats-btn');
   const soundBtn = document.getElementById('sound-btn');
   const themeBtn = document.getElementById('theme-btn');
   const guideBtn = document.getElementById('guide-btn');
@@ -63,27 +87,39 @@ window.Schulte = window.Schulte || {};
   const storage = new StorageManager();
   const sfx = new SoundEngine(storage.get('muted'));
   const renderer = new BoardRenderer(canvas);
+  const stats = new StatsView({ storage, sfx });
+
+  function savedRegularMode() {
+    const id = storage.get('lastMode');
+    return MODES[id] && id !== 'daily' ? id : 'classic';
+  }
 
   // --- State ---
   const state = {
-    totalNumbers: TOTAL_NUMBERS,
-    modeId: MODES[storage.get('lastMode')] ? storage.get('lastMode') : 'classic',
+    modeId: savedRegularMode(),
+    boardId: BOARDS[storage.get('board')] ? storage.get('board') : 'standard',
     themeId: THEMES[storage.get('theme')] ? storage.get('theme') : 'midnight',
     status: 'idle', // 'idle' | 'playing' | 'paused' | 'won' | 'lost'
-    targetNumber: 1,
+    totalNumbers: 60,
+    sequence: [], // targets in the order they must be tapped: { value, color }
+    seqIndex: 0,
+    target: null,
+    boardStamp: dateStamp(), // day the board was dealt (daily challenge results file under it)
     foundCount: 0,
     totalClicks: 0,
     wrongClicks: 0,
     streak: 0,
     bestStreak: 0,
-    clockMs: 60_000, // countdown remaining (classic/flow) or elapsed (sprint/zen)
+    clockMs: 0, // countdown remaining (countdown modes) or elapsed (stopwatch/zen)
     activePlayMs: 0, // true unpaused active duration
+    penaltyMs: 0, // miss penalties applied this run
     rotateEnabled: Boolean(storage.get('rotateEnabled')),
     speedMult: 1.0,
     targetSpeedMult: 1.0,
-    ringAngles: [0, 0, 0, 0, 0],
+    ringAngles: [],
+    ringSpeeds: [],
     rings: [],
-    ringTimings: [[], [], [], [], []],
+    ringTimings: [],
     lastHitAt: 0,
     hoveredCell: null,
     targetPopAt: 0,
@@ -94,14 +130,6 @@ window.Schulte = window.Schulte || {};
   let timerFlashTimeout = null;
 
   // --- Utilities ---
-  function shuffle(arr) {
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [arr[i], arr[j]] = [arr[j], arr[i]];
-    }
-    return arr;
-  }
-
   function absAngleDiff(a, b) {
     let diff = (a - b) % (Math.PI * 2);
     if (diff > Math.PI) diff -= Math.PI * 2;
@@ -109,28 +137,43 @@ window.Schulte = window.Schulte || {};
     return Math.abs(diff);
   }
 
-  function formatMMSS(ms, ceilMode = true) {
-    const sec = Math.max(0, ceilMode ? Math.ceil(ms / 1000) : Math.floor(ms / 1000));
-    const mins = Math.floor(sec / 60);
-    const rem = sec % 60;
-    return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-  }
-
-  function formatPreciseTime(ms) {
-    const clamped = Math.max(0, ms);
-    const tenthsTotal = Math.round(clamped / 100);
-    const mins = Math.floor(tenthsTotal / 600);
-    const secs = Math.floor((tenthsTotal % 600) / 10);
-    const tenths = tenthsTotal % 10;
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
-  }
-
   function getMode() {
     return MODES[state.modeId];
   }
 
+  function getBoard() {
+    const mode = getMode();
+    return BOARDS[mode.fixedBoard || state.boardId];
+  }
+
   function getTheme() {
     return THEMES[state.themeId];
+  }
+
+  function initialClockMs(mode, board) {
+    return mode.timerType === 'countdown' ? board.total * mode.secondsPerNumber * 1000 : 0;
+  }
+
+  function targetKey(t) {
+    return `${t.color || ''}${t.value}`;
+  }
+
+  function buildSequence(order, total) {
+    if (order === 'desc') {
+      return Array.from({ length: total }, (_, i) => ({ value: total - i, color: null }));
+    }
+    if (order === 'duo') {
+      // Gorbov-style: black 1, red R, black 2, red R-1, ...
+      const black = Math.ceil(total / 2);
+      const red = Math.floor(total / 2);
+      const seq = [];
+      for (let i = 0; i < black; i++) {
+        seq.push({ value: i + 1, color: 'black' });
+        if (i < red) seq.push({ value: red - i, color: 'red' });
+      }
+      return seq;
+    }
+    return Array.from({ length: total }, (_, i) => ({ value: i + 1, color: null }));
   }
 
   // --- Theme & Top Bar Sync ---
@@ -147,6 +190,14 @@ window.Schulte = window.Schulte || {};
     if (!silent) sfx.playUIClick();
   }
 
+  function toggleMute() {
+    const nextMuted = !sfx.isMuted();
+    sfx.setMuted(nextMuted);
+    storage.set('muted', nextMuted);
+    applySoundUI();
+    if (!nextMuted) sfx.playUIClick();
+  }
+
   function applySoundUI() {
     const muted = sfx.isMuted();
     soundBtn.classList.toggle('is-muted', muted);
@@ -155,39 +206,94 @@ window.Schulte = window.Schulte || {};
     soundBtn.title = muted ? 'Unmute sound (M)' : 'Mute sound (M)';
   }
 
+  // The sliding highlight follows the active tab wherever the grid places it (one row or two)
   function updateModeIndicator() {
-    const idx = modeTabs.findIndex((t) => t.dataset.mode === state.modeId);
-    if (idx < 0 || !modeIndicator) return;
-    modeIndicator.style.setProperty('--mode-index', String(idx));
+    if (!modeIndicator) return;
+    const active = modeTabs.find((t) => t.dataset.mode === state.modeId);
+    if (!active) {
+      modeIndicator.classList.add('is-hidden');
+      return;
+    }
+    modeIndicator.classList.remove('is-hidden');
+    modeIndicator.style.width = `${active.offsetWidth}px`;
+    modeIndicator.style.height = `${active.offsetHeight}px`;
+    modeIndicator.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
+    if (!modeIndicator.classList.contains('is-ready')) {
+      // Skip the slide on first placement
+      requestAnimationFrame(() => modeIndicator.classList.add('is-ready'));
+    }
   }
 
   function updateModeUI() {
     const mode = getMode();
+    const board = getBoard();
+
     modeTabs.forEach((tab) => {
       const active = tab.dataset.mode === state.modeId;
       tab.classList.toggle('is-active', active);
       tab.setAttribute('aria-selected', String(active));
     });
-    modeDescEl.textContent = mode.shortDesc;
+    modeDescEl.textContent = mode.describe(board);
+
+    const locked = Boolean(mode.fixedBoard);
+    boardBtns.forEach((btn) => {
+      const active = btn.dataset.board === board.id;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+      btn.disabled = locked && !active;
+    });
+    boardPicker.classList.toggle('is-locked', locked);
+    boardPicker.title = locked ? 'The daily challenge always uses the 60-number board' : '';
+
+    canvas.setAttribute(
+      'aria-label',
+      `Circular Schulte Table with ${board.total} numbers on ${board.ringCounts.length} concentric rings`
+    );
+
     updateModeIndicator();
+    updateDailyUI();
     updateBestUI();
   }
 
+  function updateDailyUI() {
+    const isDaily = state.modeId === 'daily';
+    dailyBtn.classList.toggle('is-active', isDaily);
+    dailyBtn.setAttribute('aria-pressed', String(isDaily));
+    dailyLabelEl.textContent = `Daily · ${formatShortDate(new Date())}`;
+
+    const rec = storage.getDaily(dateStamp());
+    dailyBtn.classList.toggle('is-done', Boolean(rec));
+    dailyMetaEl.hidden = !rec;
+    dailyMetaEl.textContent = rec ? `✓ ${formatPreciseTime(rec.bestMs)}` : '';
+    dailyBtn.title = rec
+      ? `Daily challenge done today in ${formatPreciseTime(rec.bestMs)} (D)`
+      : 'Daily challenge: same board for everyone today (D)';
+  }
+
   function updateBestUI() {
-    const best = storage.getBest(state.modeId);
-    if (!best) {
-      bestStatEl.textContent = '—';
+    const mode = getMode();
+    const board = getBoard();
+
+    if (mode.id === 'daily') {
+      bestLabelEl.textContent = 'TODAY';
+      const rec = storage.getDaily(dateStamp());
+      bestStatEl.textContent = rec ? formatPreciseTime(rec.bestMs) : '—';
       return;
     }
-    if (best.won) {
+
+    bestLabelEl.textContent = 'BEST';
+    const best = storage.getBest(bestKey(mode.id, board.id));
+    if (!best) {
+      bestStatEl.textContent = '—';
+    } else if (best.won) {
       bestStatEl.textContent = formatPreciseTime(best.timeMs);
     } else {
-      bestStatEl.textContent = `${best.found}/${TOTAL_NUMBERS}`;
+      bestStatEl.textContent = `${best.found}/${board.total}`;
     }
   }
 
   function updateTelemetryUI() {
-    progressStatEl.textContent = `${state.foundCount} / ${TOTAL_NUMBERS}`;
+    progressStatEl.textContent = `${state.foundCount} / ${state.totalNumbers}`;
 
     const showStreak = state.streak >= 2;
     streakPillEl.classList.toggle('is-visible', showStreak);
@@ -257,24 +363,44 @@ window.Schulte = window.Schulte || {};
 
   // --- Board Generation ---
   function generateBoard() {
-    const numbers = Array.from({ length: TOTAL_NUMBERS }, (_, i) => i + 1);
-    shuffle(numbers);
+    const mode = getMode();
+    const board = getBoard();
 
+    state.boardStamp = dateStamp();
+    // The daily board is shuffled from a seed built from the local date, so everyone gets the same layout
+    const rng = mode.seeded
+      ? mulberry32(hashString(`spin-game-daily:${state.boardStamp}`))
+      : Math.random;
+
+    state.sequence = buildSequence(mode.order, board.total);
+    state.seqIndex = 0;
+    state.target = state.sequence[0];
+    state.totalNumbers = board.total;
+    state.ringSpeeds = board.ringSpeeds.slice();
+    state.ringAngles = board.ringCounts.map(() => 0);
+    state.ringTimings = board.ringCounts.map(() => []);
     state.rings = [];
-    state.ringAngles = [0, 0, 0, 0, 0];
     state.hoveredCell = null;
     state.boardSpawnAt = performance.now();
+
+    if (renderer.ringCount !== board.ringCounts.length) {
+      renderer.setRingCount(board.ringCounts.length);
+    }
     renderer.clearEffects();
 
+    const tokens = shuffle(state.sequence.slice(), rng);
     let cursor = 0;
-    RING_COUNTS.forEach((count, ringIndex) => {
+    board.ringCounts.forEach((count, ringIndex) => {
       const step = (Math.PI * 2) / count;
       const phaseOffset = -Math.PI / 2 + (ringIndex % 2 === 1 ? step * 0.5 : 0);
       const ringCells = [];
 
       for (let slot = 0; slot < count; slot++) {
+        const token = tokens[cursor++];
         ringCells.push({
-          value: numbers[cursor++],
+          value: token.value,
+          color: token.color,
+          key: targetKey(token),
           ringIndex,
           slot,
           baseAngle: phaseOffset + slot * step,
@@ -290,20 +416,20 @@ window.Schulte = window.Schulte || {};
   // --- Lifecycle Transitions ---
   function resetState(startImmediately = false) {
     const mode = getMode();
+    const board = getBoard();
     resultModal.hidden = true;
 
     state.status = startImmediately ? 'playing' : 'idle';
-    state.targetNumber = 1;
     state.foundCount = 0;
     state.totalClicks = 0;
     state.wrongClicks = 0;
     state.streak = 0;
     state.bestStreak = 0;
-    state.clockMs = mode.initialMs;
+    state.clockMs = initialClockMs(mode, board);
     state.activePlayMs = 0;
+    state.penaltyMs = 0;
     state.speedMult = mode.baseSpeedMult;
     state.targetSpeedMult = mode.baseSpeedMult;
-    state.ringTimings = [[], [], [], [], []];
     state.lastHitAt = performance.now();
     state.targetPopAt = startImmediately ? performance.now() : 0;
 
@@ -311,6 +437,7 @@ window.Schulte = window.Schulte || {};
     updateTimerUI();
     updateTelemetryUI();
     updateControlsUI();
+    updateDailyUI();
     updateBestUI();
   }
 
@@ -340,13 +467,45 @@ window.Schulte = window.Schulte || {};
     }
   }
 
+  function switchMode(nextMode) {
+    if (!MODES[nextMode] || nextMode === state.modeId) return;
+    sfx.playUIClick();
+    state.modeId = nextMode;
+    if (nextMode !== 'daily') storage.set('lastMode', nextMode);
+    updateModeUI();
+    resetState(false);
+  }
+
+  function toggleDaily() {
+    switchMode(state.modeId === 'daily' ? savedRegularMode() : 'daily');
+  }
+
+  function switchBoard(nextBoard) {
+    if (!BOARDS[nextBoard] || getMode().fixedBoard || nextBoard === state.boardId) return;
+    sfx.playUIClick();
+    state.boardId = nextBoard;
+    storage.set('board', nextBoard);
+    updateModeUI();
+    resetState(false);
+  }
+
+  function openStats() {
+    sfx.playUIClick();
+    if (state.status === 'playing') {
+      togglePause();
+    }
+    stats.open(state.modeId, getBoard().id);
+  }
+
   // --- Analytics & Post-Game Modal ---
-  function computeGrade(won, completionMs, accuracy, modeId) {
+  function computeGrade(won, completionMs, accuracy, mode, board) {
     if (!won) return { label: 'TIME', tone: 'lose' };
-    if (modeId === 'zen') return { label: 'ZEN', tone: 'zen' };
-    if (completionMs <= 38_000 && accuracy >= 95) return { label: 'S+', tone: 'gold' };
-    if (completionMs <= 46_000 && accuracy >= 90) return { label: 'S', tone: 'gold' };
-    if (completionMs <= 55_000 && accuracy >= 82) return { label: 'A', tone: 'win' };
+    if (mode.id === 'zen') return { label: 'ZEN', tone: 'zen' };
+    // Thresholds were tuned on the 60-number board; scale them to board size and mode difficulty
+    const scale = (board.total / 60) * (mode.gradeScale || 1);
+    if (completionMs <= 38_000 * scale && accuracy >= 95) return { label: 'S+', tone: 'gold' };
+    if (completionMs <= 46_000 * scale && accuracy >= 90) return { label: 'S', tone: 'gold' };
+    if (completionMs <= 55_000 * scale && accuracy >= 82) return { label: 'A', tone: 'win' };
     return { label: 'B', tone: 'win' };
   }
 
@@ -355,8 +514,11 @@ window.Schulte = window.Schulte || {};
       return 'Anchor your gaze gently on the red center number and let your peripheral vision spot digits across the rings.';
     }
 
-    const innerVals = [ringAvgs[0], ringAvgs[1]].filter((v) => v !== null);
-    const outerVals = [ringAvgs[3], ringAvgs[4]].filter((v) => v !== null);
+    // Compare the innermost and outermost ~40% of rings
+    const n = ringAvgs.length;
+    const k = Math.max(1, Math.floor(n * 0.4));
+    const innerVals = ringAvgs.slice(0, k).filter((v) => v !== null);
+    const outerVals = ringAvgs.slice(n - k).filter((v) => v !== null);
     const innerAvg = innerVals.length ? innerVals.reduce((a, b) => a + b, 0) / innerVals.length : null;
     const outerAvg = outerVals.length ? outerVals.reduce((a, b) => a + b, 0) / outerVals.length : null;
 
@@ -377,54 +539,73 @@ window.Schulte = window.Schulte || {};
     if (won && accuracy >= 96) {
       return 'Sharp selective attention — clean visual filtering with nearly zero distractor errors.';
     }
-    return 'Consistent scanning cadence across all 5 rings — try Adaptive Flow mode to push peripheral speed further.';
+    return `Consistent scanning cadence across all ${n} rings — try Adaptive Flow mode to push peripheral speed further.`;
+  }
+
+  function ringLabel(idx, count) {
+    if (idx === 0) return 'R1 Inner';
+    if (idx === count - 1) return `R${count} Outer`;
+    return `Ring ${idx + 1}`;
   }
 
   function openResultModal(won) {
     const mode = getMode();
-    const completionMs = mode.timerType === 'countdown'
-      ? Math.max(0, mode.initialMs - state.clockMs)
-      : state.clockMs;
+    const board = getBoard();
+
+    // Real time taken plus miss penalties. (Flow's +2s streak bonuses extend the countdown
+    // but must not shorten the recorded time.)
+    const completionMs = state.activePlayMs + state.penaltyMs;
 
     const accuracy = state.totalClicks > 0
       ? Math.round((state.foundCount / state.totalClicks) * 100)
       : 100;
 
-    const avgPaceSec = state.foundCount > 0
-      ? (state.activePlayMs / state.foundCount / 1000).toFixed(2)
-      : '—';
+    const paceMs = state.foundCount > 0 ? state.activePlayMs / state.foundCount : null;
+    const grade = computeGrade(won, completionMs, accuracy, mode, board);
 
-    const isNewBest = storage.recordSession(state.modeId, {
+    const isNewBest = storage.recordSession({
+      mode: mode.id,
+      board: board.id,
+      day: state.boardStamp,
       won,
       timeMs: completionMs,
       found: state.foundCount,
+      total: board.total,
       accuracy,
       bestStreak: state.bestStreak,
+      paceMs: paceMs !== null ? Math.round(paceMs) : null,
+      grade: grade.label,
     });
     updateBestUI();
+    updateDailyUI();
 
-    const grade = computeGrade(won, completionMs, accuracy, state.modeId);
     resultGradeEl.textContent = grade.label;
     resultGradeEl.className = `grade-badge grade-badge--${grade.tone}`;
 
     if (won) {
-      resultTitleEl.textContent = mode.id === 'zen' ? 'Session Complete' : 'You Win!';
-      resultSubtitleEl.textContent = `All ${TOTAL_NUMBERS} numbers cleared in ${mode.label} mode.`;
+      if (mode.id === 'daily') {
+        resultTitleEl.textContent = 'Daily Complete!';
+        resultSubtitleEl.textContent = `Today's board (${formatShortDate(stampToDate(state.boardStamp))}) cleared. Come back tomorrow for a new one.`;
+      } else {
+        resultTitleEl.textContent = mode.id === 'zen' ? 'Session Complete' : 'You Win!';
+        resultSubtitleEl.textContent = `All ${board.total} numbers cleared · ${mode.label} mode · ${board.name} board.`;
+      }
       resultPrimaryLabel.textContent = 'Completion Time';
       resultPrimaryValue.textContent = formatPreciseTime(completionMs);
     } else {
       resultTitleEl.textContent = "Time's Up!";
-      resultSubtitleEl.textContent = `You reached ${state.foundCount} of ${TOTAL_NUMBERS} in ${mode.label} mode.`;
+      resultSubtitleEl.textContent = `You reached ${state.foundCount} of ${board.total} · ${mode.label} mode · ${board.name} board.`;
       resultPrimaryLabel.textContent = 'Numbers Found';
-      resultPrimaryValue.textContent = `${state.foundCount} / ${TOTAL_NUMBERS}`;
+      resultPrimaryValue.textContent = `${state.foundCount} / ${board.total}`;
     }
 
+    resultNewBestEl.textContent = mode.id === 'daily' ? "TODAY'S BEST" : 'NEW BEST';
     resultNewBestEl.hidden = !isNewBest;
     resultAccuracyEl.textContent = `${accuracy}%`;
     resultStreakEl.textContent = String(state.bestStreak);
-    resultPaceEl.textContent = avgPaceSec === '—' ? '—' : `${avgPaceSec}s`;
+    resultPaceEl.textContent = paceMs !== null ? `${(paceMs / 1000).toFixed(2)}s` : '—';
 
-    // Build 5-ring peripheral reaction-time breakdown bars
+    // Per-ring peripheral reaction-time breakdown bars
     const ringAvgs = state.ringTimings.map((list) =>
       list.length ? list.reduce((a, b) => a + b, 0) / list.length : null
     );
@@ -437,7 +618,7 @@ window.Schulte = window.Schulte || {};
 
       const label = document.createElement('span');
       label.className = 'ring-bar-label';
-      label.textContent = idx === 0 ? 'R1 Inner' : idx === 4 ? 'R5 Outer' : `Ring ${idx + 1}`;
+      label.textContent = ringLabel(idx, ringAvgs.length);
 
       const track = document.createElement('div');
       track.className = 'ring-bar-track';
@@ -502,11 +683,11 @@ window.Schulte = window.Schulte || {};
     const dy = py - cy;
     const dist = Math.hypot(dx, dy);
 
-    if (dist < centerR || dist > outerR) {
+    if (dist < centerR || dist > outerR || !state.rings.length) {
       return null;
     }
 
-    const ringIndex = Math.min(RING_COUNTS.length - 1, Math.max(0, Math.floor((dist - centerR) / dr)));
+    const ringIndex = Math.min(state.rings.length - 1, Math.max(0, Math.floor((dist - centerR) / dr)));
     const clickAngle = Math.atan2(dy, dx);
     const ringAngle = state.ringAngles[ringIndex];
     const ringCells = state.rings[ringIndex];
@@ -537,7 +718,7 @@ window.Schulte = window.Schulte || {};
     const mode = getMode();
     state.totalClicks += 1;
 
-    if (cell.value === state.targetNumber) {
+    if (cell.key === targetKey(state.target)) {
       cell.found = true;
       cell.foundAt = now;
 
@@ -557,10 +738,10 @@ window.Schulte = window.Schulte || {};
         if (
           mode.streakBonusEvery > 0 &&
           state.streak % mode.streakBonusEvery === 0 &&
-          state.foundCount < TOTAL_NUMBERS
+          state.foundCount < state.totalNumbers
         ) {
           state.clockMs += mode.streakBonusMs;
-          showTimerToast('+2s FLOW', 'bonus');
+          showTimerToast(`+${mode.streakBonusMs / 1000}s FLOW`, 'bonus');
           sfx.playFlowBonus();
           renderer.spawnFlowPulse(now);
         } else {
@@ -572,10 +753,11 @@ window.Schulte = window.Schulte || {};
 
       renderer.spawnHitEffect(cell, state.ringAngles, now, state.streak);
 
-      if (state.foundCount >= TOTAL_NUMBERS) {
+      if (state.foundCount >= state.totalNumbers) {
         endGameWin();
       } else {
-        state.targetNumber += 1;
+        state.seqIndex += 1;
+        state.target = state.sequence[state.seqIndex];
         state.targetPopAt = now;
         updateTelemetryUI();
         updateTimerUI();
@@ -594,12 +776,14 @@ window.Schulte = window.Schulte || {};
 
       if (mode.penaltyMs > 0) {
         triggerBoardShake();
+        state.penaltyMs += mode.penaltyMs;
+        const secs = mode.penaltyMs / 1000;
         if (mode.timerType === 'countdown') {
           state.clockMs = Math.max(0, state.clockMs - mode.penaltyMs);
-          showTimerToast('-2s', 'penalty');
+          showTimerToast(`-${secs}s`, 'penalty');
         } else if (mode.timerType === 'stopwatch') {
           state.clockMs += mode.penaltyMs;
-          showTimerToast('+2s', 'penalty');
+          showTimerToast(`+${secs}s`, 'penalty');
         }
       }
 
@@ -649,7 +833,7 @@ window.Schulte = window.Schulte || {};
     if (state.rotateEnabled && (state.status === 'playing' || state.status === 'idle')) {
       const mult = state.status === 'idle' ? mode.baseSpeedMult * 0.55 : state.speedMult;
       for (let i = 0; i < state.ringAngles.length; i++) {
-        state.ringAngles[i] = (state.ringAngles[i] + BASE_RING_SPEEDS[i] * mult * dtSec) % (Math.PI * 2);
+        state.ringAngles[i] = (state.ringAngles[i] + state.ringSpeeds[i] * mult * dtSec) % (Math.PI * 2);
       }
     }
 
@@ -690,16 +874,14 @@ window.Schulte = window.Schulte || {};
   });
 
   modeTabs.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      const nextMode = tab.dataset.mode;
-      if (!MODES[nextMode] || nextMode === state.modeId) return;
-      sfx.playUIClick();
-      state.modeId = nextMode;
-      storage.set('lastMode', nextMode);
-      updateModeUI();
-      resetState(false);
-    });
+    tab.addEventListener('click', () => switchMode(tab.dataset.mode));
   });
+
+  boardBtns.forEach((btn) => {
+    btn.addEventListener('click', () => switchBoard(btn.dataset.board));
+  });
+
+  dailyBtn.addEventListener('click', toggleDaily);
 
   startRestartBtn.addEventListener('click', () => {
     sfx.playUIClick();
@@ -723,13 +905,8 @@ window.Schulte = window.Schulte || {};
     sfx.playUIClick();
   });
 
-  soundBtn.addEventListener('click', () => {
-    const nextMuted = !sfx.isMuted();
-    sfx.setMuted(nextMuted);
-    storage.set('muted', nextMuted);
-    applySoundUI();
-    if (!nextMuted) sfx.playUIClick();
-  });
+  statsBtn.addEventListener('click', openStats);
+  soundBtn.addEventListener('click', toggleMute);
 
   themeBtn.addEventListener('click', () => {
     applyTheme(state.themeId === 'midnight' ? 'daylight' : 'midnight');
@@ -771,6 +948,10 @@ window.Schulte = window.Schulte || {};
     if (e.metaKey || e.ctrlKey || e.altKey) return;
 
     if (e.key === 'Escape') {
+      if (stats.isOpen()) {
+        stats.close();
+        return;
+      }
       if (!guideModal.hidden) {
         guideModal.hidden = true;
         return;
@@ -786,8 +967,9 @@ window.Schulte = window.Schulte || {};
       return;
     }
 
-    if (!guideModal.hidden || !resultModal.hidden) return;
+    if (!guideModal.hidden || !resultModal.hidden || stats.isOpen()) return;
 
+    const key = e.key.toLowerCase();
     if (e.code === 'Space') {
       e.preventDefault();
       if (state.status === 'idle') {
@@ -796,17 +978,17 @@ window.Schulte = window.Schulte || {};
       } else if (state.status === 'playing' || state.status === 'paused') {
         togglePause();
       }
-    } else if (e.key === 'r' || e.key === 'R') {
+    } else if (key === 'r') {
       sfx.playUIClick();
       resetState(true);
-    } else if (e.key === 't' || e.key === 'T') {
+    } else if (key === 't') {
       applyTheme(state.themeId === 'midnight' ? 'daylight' : 'midnight');
-    } else if (e.key === 'm' || e.key === 'M') {
-      const nextMuted = !sfx.isMuted();
-      sfx.setMuted(nextMuted);
-      storage.set('muted', nextMuted);
-      applySoundUI();
-      if (!nextMuted) sfx.playUIClick();
+    } else if (key === 'm') {
+      toggleMute();
+    } else if (key === 's') {
+      openStats();
+    } else if (key === 'd') {
+      toggleDaily();
     }
   });
 
@@ -819,14 +1001,18 @@ window.Schulte = window.Schulte || {};
   }
   window.addEventListener('resize', () => {
     renderer.resize();
+    updateModeIndicator();
   });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(updateModeIndicator);
+  }
 
   // --- Boot ---
   rotateToggle.checked = state.rotateEnabled;
   applyTheme(state.themeId, true);
   applySoundUI();
-  updateModeUI();
   renderer.resize();
+  updateModeUI();
   resetState(false);
   requestAnimationFrame(tick);
 })();
