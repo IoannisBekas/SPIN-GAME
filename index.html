@@ -24,7 +24,14 @@
         <h1 class="brand-title">TRAIN YOUR BRAIN</h1>
       </div>
 
-      <div class="icon-actions" role="toolbar" aria-label="Display and audio preferences">
+      <div class="icon-actions" role="toolbar" aria-label="Stats, display and audio preferences">
+        <button type="button" class="icon-btn" id="stats-btn" aria-label="Open stats and history" title="Stats (S)">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 3v18h18"></path>
+            <path d="m7 15 4-4 3 3 5-6"></path>
+          </svg>
+        </button>
+
         <button type="button" class="icon-btn" id="sound-btn" aria-label="Mute sound" title="Mute sound (M)">
           <svg class="icon icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
@@ -76,7 +83,30 @@
         <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="sprint">Sprint</button>
         <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="zen">Zen</button>
         <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="flow">Flow</button>
+        <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="reverse">Reverse</button>
+        <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="duo">Red/Black</button>
       </div>
+
+      <div class="options-row">
+        <div class="board-picker" id="board-picker" role="radiogroup" aria-label="Board size">
+          <span class="board-picker-label" aria-hidden="true">BOARD</span>
+          <button type="button" class="board-btn" role="radio" aria-checked="false" data-board="small" aria-label="Small board, 25 numbers on 3 rings">25</button>
+          <button type="button" class="board-btn is-active" role="radio" aria-checked="true" data-board="standard" aria-label="Standard board, 60 numbers on 5 rings">60</button>
+          <button type="button" class="board-btn" role="radio" aria-checked="false" data-board="large" aria-label="Large board, 80 numbers on 6 rings">80</button>
+        </div>
+
+        <button type="button" class="daily-btn" id="daily-btn" aria-pressed="false">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4.5" width="18" height="16.5" rx="3"></rect>
+            <path d="M3 9.5h18"></path>
+            <path d="M8 2.5v4"></path>
+            <path d="M16 2.5v4"></path>
+          </svg>
+          <span id="daily-label">Daily</span>
+          <span class="daily-meta" id="daily-meta" hidden></span>
+        </button>
+      </div>
+
       <p class="mode-desc" id="mode-desc">60s countdown · -2s miss penalty</p>
     </section>
 
@@ -96,7 +126,7 @@
       </div>
 
       <div class="telemetry-item telemetry-item--right">
-        <span class="telemetry-label">BEST</span>
+        <span class="telemetry-label" id="stat-best-label">BEST</span>
         <span class="telemetry-value" id="stat-best">—</span>
       </div>
     </section>
@@ -108,7 +138,7 @@
           id="game-canvas"
           class="game-canvas"
           role="application"
-          aria-label="Circular Schulte Table with numbers 1 to 60 arranged on five concentric rings"
+          aria-label="Circular Schulte Table with numbers arranged on concentric rings"
         ></canvas>
 
         <!-- Blur-Shielded Pause Overlay -->
@@ -238,7 +268,7 @@
           <span class="step-num">02</span>
           <div>
             <strong>Spot numbers peripherally</strong>
-            <p>Widen your awareness across all 5 concentric rings and tap 1 through 60 in ascending order.</p>
+            <p>Widen your awareness across the rings and tap the numbers in order: upward from 1, downward in Reverse, or alternating black up and red down in Red/Black.</p>
           </div>
         </li>
         <li>
@@ -255,16 +285,70 @@
         <span><kbd>R</kbd> Restart</span>
         <span><kbd>T</kbd> Theme</span>
         <span><kbd>M</kbd> Mute</span>
+        <span><kbd>S</kbd> Stats</span>
+        <span><kbd>D</kbd> Daily</span>
       </div>
 
       <button type="button" class="btn-primary btn-modal-main" id="close-guide-btn">Got It</button>
     </div>
   </div>
 
+  <!-- Stats & History Modal -->
+  <div class="modal-backdrop" id="stats-modal" role="dialog" aria-modal="true" aria-labelledby="stats-title" hidden>
+    <div class="modal-card modal-card--stats">
+      <div class="stats-header">
+        <div class="stats-titles">
+          <span class="guide-eyebrow">YOUR PROGRESS</span>
+          <h2 class="modal-title" id="stats-title">Stats &amp; History</h2>
+        </div>
+        <button type="button" class="icon-btn" id="close-stats-x" aria-label="Close stats">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l12 12"></path>
+            <path d="M18 6 6 18"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="metrics-grid metrics-grid--stats" id="stats-summary"></div>
+
+      <section class="stats-panel" aria-labelledby="stats-daily-heading">
+        <div class="panel-heading">
+          <span id="stats-daily-heading">DAILY CHALLENGE</span>
+          <span class="panel-caption" id="stats-daily-caption"></span>
+        </div>
+        <div class="daily-strip" id="stats-daily-strip"></div>
+        <div class="daily-strip-axis" id="stats-daily-axis" aria-hidden="true"></div>
+      </section>
+
+      <section class="stats-panel" aria-labelledby="stats-chart-heading">
+        <div class="panel-heading">
+          <span id="stats-chart-heading">PACE TREND</span>
+          <span class="panel-caption">SEC / NUMBER · LOWER IS BETTER</span>
+        </div>
+        <div class="chip-row" id="stats-mode-chips" role="group" aria-label="Mode"></div>
+        <div class="chip-row" id="stats-board-chips" role="group" aria-label="Board size"></div>
+        <div class="pace-chart" id="stats-chart"></div>
+        <p class="chart-summary" id="stats-chart-summary"></p>
+      </section>
+
+      <section class="stats-panel" aria-labelledby="stats-runs-heading">
+        <div class="panel-heading">
+          <span id="stats-runs-heading">RECENT RUNS</span>
+          <span class="panel-caption" id="stats-runs-caption"></span>
+        </div>
+        <ol class="run-list" id="stats-runs"></ol>
+      </section>
+
+      <button type="button" class="btn-primary btn-modal-main" id="close-stats-btn">Done</button>
+    </div>
+  </div>
+
+  <script src="src/utils.js" defer></script>
   <script src="src/themes.js" defer></script>
   <script src="src/audio.js" defer></script>
   <script src="src/storage.js" defer></script>
   <script src="src/renderer.js" defer></script>
+  <script src="src/stats.js" defer></script>
   <script src="src/app.js" defer></script>
 </body>
 </html>

@@ -37,10 +37,16 @@ window.Schulte = window.Schulte || {};
         dr: 30.15,
         centerR: 45.2,
       };
+      this.ringCount = 5;
       this.ripples = [];
       this.particles = [];
       this.displayedProgress = 0;
       this.flowGlow = 0;
+    }
+
+    setRingCount(count) {
+      this.ringCount = count;
+      return this.resize();
     }
 
     resize() {
@@ -59,7 +65,8 @@ window.Schulte = window.Schulte || {};
       // Leave crisp room outside Ring 5 for the precision radial progress arc & flow aura
       const progressR = cssSize * 0.486;
       const outerR = cssSize * 0.464;
-      const dr = outerR / 6.5;
+      // Center circle takes 1.5 ring-widths, so N rings span N + 1.5 widths
+      const dr = outerR / (this.ringCount + 1.5);
 
       this.layout = {
         size: cssSize,
@@ -225,7 +232,7 @@ window.Schulte = window.Schulte || {};
       ctx.shadowColor = theme.boardGlow;
       ctx.shadowBlur = Math.max(12, size * 0.036);
       ctx.shadowOffsetY = Math.max(2, size * 0.008);
-      ctx.fillStyle = theme.ringFills[theme.ringFills.length - 1];
+      ctx.fillStyle = theme.ringFills[Math.min(state.rings.length, theme.ringFills.length) - 1];
       ctx.fill();
       ctx.restore();
 
@@ -234,7 +241,7 @@ window.Schulte = window.Schulte || {};
         const rOuter = centerR + (i + 1) * dr;
         ctx.beginPath();
         ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
-        ctx.fillStyle = theme.ringFills[i];
+        ctx.fillStyle = theme.ringFills[Math.min(i, theme.ringFills.length - 1)];
         ctx.fill();
       }
 
@@ -284,7 +291,7 @@ window.Schulte = window.Schulte || {};
       this.renderRipples(ctx, theme, now);
 
       // 9. Upright numbers distributed across all 5 concentric rings
-      const fontSize = Math.max(11.5, dr * 0.49);
+      const fontSize = Math.max(11.5, Math.min(dr * 0.49, size * 0.05));
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
@@ -306,7 +313,8 @@ window.Schulte = window.Schulte || {};
           const x = cx + midR * Math.cos(theta);
           const y = cy + midR * Math.sin(theta);
 
-          let textColor = theme.numberText;
+          const baseColor = cell.color === 'red' ? theme.duoRed : theme.numberText;
+          let textColor = baseColor;
           let alpha = bloomEase;
           let scale = 0.84 + 0.16 * bloomEase;
           let offsetX = 0;
@@ -381,7 +389,7 @@ window.Schulte = window.Schulte || {};
       this.renderParticles(ctx, theme, now);
 
       // 11. Center target number (vermilion anchor) or emerald completion mark
-      const centerFontSize = Math.max(21, centerR * 0.88);
+      const centerFontSize = Math.max(21, Math.min(centerR * 0.88, size * 0.105));
       let centerScale = 1;
       if (state.targetPopAt > 0) {
         const popElapsed = now - state.targetPopAt;
@@ -405,11 +413,13 @@ window.Schulte = window.Schulte || {};
         ctx.shadowBlur = 12;
         ctx.fillStyle = theme.winCheck;
         ctx.fillText('✓', 0, 1);
-      } else {
-        ctx.shadowColor = theme.targetGlow;
+      } else if (state.target) {
+        // Red/Black mode shows black targets in the number ink; every other target is the red anchor
+        const isBlack = state.target.color === 'black';
+        ctx.shadowColor = isBlack ? theme.duoBlackGlow : theme.targetGlow;
         ctx.shadowBlur = 10;
-        ctx.fillStyle = theme.targetText;
-        ctx.fillText(String(state.targetNumber), 0, 1);
+        ctx.fillStyle = isBlack ? theme.numberText : theme.targetText;
+        ctx.fillText(String(state.target.value), 0, 1);
       }
       ctx.restore();
     }
