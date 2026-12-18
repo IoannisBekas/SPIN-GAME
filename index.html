@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="midnight">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Circular Schulte Table — Train Your Brain</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Subtle architectural background rings -->
+  <div class="ambient-geometry" aria-hidden="true">
+    <div class="ambient-ring ambient-ring--1"></div>
+    <div class="ambient-ring ambient-ring--2"></div>
+  </div>
+
+  <main class="app">
+    <!-- Top Studio Header -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-eyebrow">CIRCULAR SCHULTE TABLE</span>
+        <h1 class="brand-title">TRAIN YOUR BRAIN</h1>
+      </div>
+
+      <div class="icon-actions" role="toolbar" aria-label="Display and audio preferences">
+        <button type="button" class="icon-btn" id="sound-btn" aria-label="Mute sound" title="Mute sound (M)">
+          <svg class="icon icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg class="icon icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+
+        <button type="button" class="icon-btn" id="theme-btn" aria-label="Switch to Daylight theme" title="Switch theme (T)">
+          <svg class="icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2"></path>
+            <path d="M12 20v2"></path>
+            <path d="m4.93 4.93 1.41 1.41"></path>
+            <path d="m17.66 17.66 1.41 1.41"></path>
+            <path d="M2 12h2"></path>
+            <path d="M20 12h2"></path>
+            <path d="m6.34 17.66-1.41 1.41"></path>
+            <path d="m19.07 4.93-1.41 1.41"></path>
+          </svg>
+          <svg class="icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+
+        <button type="button" class="icon-btn" id="guide-btn" aria-label="Peripheral vision training guide" title="Focus guide">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <circle cx="12" cy="12" r="3"></circle>
+            <line x1="12" y1="3" x2="12" y2="5.5"></line>
+            <line x1="12" y1="18.5" x2="12" y2="21"></line>
+            <line x1="3" y1="12" x2="5.5" y2="12"></line>
+            <line x1="18.5" y1="12" x2="21" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mode Switcher -->
+    <section class="mode-section" aria-label="Game mode selection">
+      <div class="mode-switcher" role="tablist" aria-label="Training modes">
+        <div class="mode-indicator" id="mode-indicator" aria-hidden="true"></div>
+        <button type="button" class="mode-tab is-active" role="tab" aria-selected="true" data-mode="classic">Classic</button>
+        <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="sprint">Sprint</button>
+        <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="zen">Zen</button>
+        <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="flow">Flow</button>
+      </div>
+      <p class="mode-desc" id="mode-desc">60s countdown · -2s miss penalty</p>
+    </section>
+
+    <!-- Quiet Live Telemetry Strip -->
+    <section class="telemetry" aria-label="Session progress">
+      <div class="telemetry-item">
+        <span class="telemetry-label">FOUND</span>
+        <span class="telemetry-value" id="stat-progress">0 / 60</span>
+      </div>
+
+      <div class="telemetry-center">
+        <span class="streak-pill" id="streak-pill">
+          <span class="streak-dot" aria-hidden="true"></span>
+          <span id="streak-value">STREAK 0</span>
+        </span>
+        <span class="speed-badge" id="speed-badge" hidden>1.0×</span>
+      </div>
+
+      <div class="telemetry-item telemetry-item--right">
+        <span class="telemetry-label">BEST</span>
+        <span class="telemetry-value" id="stat-best">—</span>
+      </div>
+    </section>
+
+    <!-- Sculptural Rounded-Square Board Monolith -->
+    <section class="board-stage" aria-label="Circular Schulte Table Board">
+      <div class="board-container" id="board-container">
+        <canvas
+          id="game-canvas"
+          class="game-canvas"
+          role="application"
+          aria-label="Circular Schulte Table with numbers 1 to 60 arranged on five concentric rings"
+        ></canvas>
+
+        <!-- Blur-Shielded Pause Overlay -->
+        <div class="pause-overlay" id="pause-overlay" hidden>
+          <div class="pause-card">
+            <span class="pause-eyebrow">FOCUS SHIELD ACTIVE</span>
+            <h2 class="pause-title">Paused</h2>
+            <p class="pause-copy">Board obscured to preserve visual memory fairness.</p>
+            <div class="pause-actions">
+              <button type="button" class="btn-primary btn-compact" id="resume-btn">Resume</button>
+              <button type="button" class="btn-ghost btn-compact" id="pause-restart-btn">Restart</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom Precision HUD -->
+    <section class="hud" aria-label="Timer and game controls">
+      <div class="timer-wrap">
+        <div class="timer" id="timer-display" aria-live="off">01:00</div>
+        <span class="timer-toast" id="timer-toast" aria-hidden="true">-2s</span>
+      </div>
+
+      <div class="controls-row">
+        <button type="button" class="btn-primary" id="start-restart-btn">
+          <span id="start-restart-label">Start</span>
+        </button>
+
+        <button type="button" class="btn-secondary" id="pause-btn" disabled aria-label="Pause game" title="Pause (Space)">
+          <svg class="icon icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="5" width="4" height="14" rx="1.5"></rect>
+            <rect x="14" y="5" width="4" height="14" rx="1.5"></rect>
+          </svg>
+          <svg class="icon icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M7 5.5v13l11-6.5z"></path>
+          </svg>
+        </button>
+
+        <label class="toggle-pill" for="rotate-toggle">
+          <span class="toggle-text">Rotate Rings</span>
+          <span class="toggle-switch">
+            <input type="checkbox" id="rotate-toggle" checked>
+            <span class="toggle-track" aria-hidden="true">
+              <span class="toggle-thumb"></span>
+            </span>
+          </span>
+        </label>
+      </div>
+    </section>
+  </main>
+
+  <!-- Post-Game Analytics Modal -->
+  <div class="modal-backdrop" id="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title" hidden>
+    <div class="modal-card modal-card--result">
+      <div class="result-header">
+        <div class="grade-badge grade-badge--win" id="result-grade">S</div>
+        <div class="result-titles">
+          <div class="result-title-line">
+            <h2 class="modal-title" id="result-title">You Win!</h2>
+            <span class="new-best-pill" id="result-new-best" hidden>NEW BEST</span>
+          </div>
+          <p class="modal-subtitle" id="result-subtitle">All 60 numbers cleared.</p>
+        </div>
+      </div>
+
+      <div class="metrics-grid">
+        <div class="metric-tile metric-tile--primary">
+          <span class="metric-label" id="result-primary-label">Completion Time</span>
+          <span class="metric-value" id="result-primary-value">00:42.5</span>
+        </div>
+        <div class="metric-tile">
+          <span class="metric-label">Accuracy</span>
+          <span class="metric-value" id="result-accuracy">98%</span>
+        </div>
+        <div class="metric-tile">
+          <span class="metric-label">Best Streak</span>
+          <span class="metric-value" id="result-streak">24</span>
+        </div>
+        <div class="metric-tile">
+          <span class="metric-label">Avg Pace</span>
+          <span class="metric-value" id="result-pace">0.71s</span>
+        </div>
+      </div>
+
+      <div class="peripheral-panel">
+        <div class="panel-heading">
+          <span>PERIPHERAL SPEED BY RING</span>
+          <span class="panel-caption">AVG SECONDS / FIND</span>
+        </div>
+        <div class="ring-bars" id="ring-bars"></div>
+      </div>
+
+      <div class="insight-box">
+        <svg class="insight-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"></circle>
+          <circle cx="12" cy="12" r="2.5"></circle>
+        </svg>
+        <p class="insight-text" id="insight-text"></p>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-primary btn-modal-main" id="play-again-btn">Play Again</button>
+        <button type="button" class="btn-ghost" id="close-result-btn">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Attention Specialist Guide Modal -->
+  <div class="modal-backdrop" id="guide-modal" role="dialog" aria-modal="true" aria-labelledby="guide-title" hidden>
+    <div class="modal-card modal-card--guide">
+      <span class="guide-eyebrow">ATTENTION SCIENCE</span>
+      <h2 class="modal-title" id="guide-title">How to Train Peripheral Vision</h2>
+      <p class="modal-subtitle">
+        Designed around classical Schulte visual-field methodology for sustained focus and rapid peripheral recognition.
+      </p>
+
+      <ol class="guide-steps">
+        <li>
+          <span class="step-num">01</span>
+          <div>
+            <strong>Anchor on the red center</strong>
+            <p>Let your eyes rest softly on the center red target instead of scanning tile by tile.</p>
+          </div>
+        </li>
+        <li>
+          <span class="step-num">02</span>
+          <div>
+            <strong>Spot numbers peripherally</strong>
+            <p>Widen your awareness across all 5 concentric rings and tap 1 through 60 in ascending order.</p>
+          </div>
+        </li>
+        <li>
+          <span class="step-num">03</span>
+          <div>
+            <strong>Enter harmonic flow</strong>
+            <p>Unbroken accuracy climbs a pentatonic scale and unlocks Flow bonuses in Adaptive mode.</p>
+          </div>
+        </li>
+      </ol>
+
+      <div class="shortcuts-strip" aria-label="Keyboard shortcuts">
+        <span><kbd>Space</kbd> Pause</span>
+        <span><kbd>R</kbd> Restart</span>
+        <span><kbd>T</kbd> Theme</span>
+        <span><kbd>M</kbd> Mute</span>
+      </div>
+
+      <button type="button" class="btn-primary btn-modal-main" id="close-guide-btn">Got It</button>
+    </div>
+  </div>
+
+  <script src="src/themes.js" defer></script>
+  <script src="src/audio.js" defer></script>
+  <script src="src/storage.js" defer></script>
+  <script src="src/renderer.js" defer></script>
+  <script src="src/app.js" defer></script>
+</body>
+</html>
